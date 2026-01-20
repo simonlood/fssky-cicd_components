@@ -1,0 +1,50 @@
+parameters:
+##  --------------------------------------- Repository configs ------------------------------------
+  - name: repository_reference_solution
+    displayName: resource.repository reference were deployable solution code should be checked out
+    type: string
+    default: solution
+
+  - name: repository_reference_cicd_components
+    displayName: resource.repository reference were cicd_components code should be checked out
+    type: string
+    default: cicd_components
+
+##  --------------------------------------- Databricks target config ------------------------------------
+  - name: target_storage_url
+    type: string
+
+
+jobs:
+  - deployment: deploy_data_asset_configuration
+    environment: $(devops_environment)
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+## Checkout code from defined branches. It's possible to override the defaults using parameters.
+          - checkout: ${{parameters.repository_reference_solution}}
+            path: solution
+            fetchDepth: 1
+
+          - checkout: ${{parameters.repository_reference_cicd_components}}
+            path: cicd_components
+            fetchDepth: 1
+
+          ##- bash: tree $(Pipeline.Workspace) /F /A
+          - bash: ls -R $(Pipeline.Workspace)/solution/configuration/
+            displayName: Content of configuration folder
+          - task: AzureCLI@2
+            displayName: Copy configuration files to datalake/config
+            inputs:
+              azureSubscription: $(service_connection)
+              addSpnToEnvironment: true
+              workingDirectory: $(Pipeline.Workspace)/solution
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                export AZCOPY_AUTO_LOGIN_TYPE="SPN"
+                export AZCOPY_SPA_CLIENT_SECRET=$servicePrincipalKey
+                export AZCOPY_SPA_APPLICATION_ID=$servicePrincipalId
+                export AZCOPY_TENANT_ID=$tenantId
+                azcopy copy "./configuration/" "${{parameters.target_storage_url}}" --recursive --overwrite ifSourceNewer

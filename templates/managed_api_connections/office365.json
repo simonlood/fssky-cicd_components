@@ -1,0 +1,70 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "connectionName": {
+            "defaultValue": "office365",
+            "type": "String"
+        },
+        "resourceLocation": {
+          "type": "String",
+          "defaultValue": "swedencentral"
+        },
+        "subscriptionId": {
+            "type": "String"
+        },
+        "servicePrincipalObjects": {
+            "type": "Array",
+            "metadata": {
+                "description": "Service Principals Objects with permissions."
+            }
+        },
+        "TenantId": {
+            "type": "String"
+        }
+    },
+    "variables": {},
+    "resources": [
+        {
+            "type": "Microsoft.Web/connections",
+            "apiVersion": "2016-06-01",
+            "name": "[parameters('ConnectionName')]",
+            "location": "[parameters('ResourceLocation')]",
+            "kind": "V2",
+            "properties": {
+                "displayName": "[parameters('ConnectionName')]",
+                "api": {
+                    "name": "[parameters('ConnectionName')]",
+                    "displayName": "[parameters('ConnectionName')]",
+                    "description": "Microsoft Office 365 is a cloud-based service that is designed to help meet your organization's needs for robust security, reliability, and user productivity.",
+                    "iconUri": "https://connectoricons-prod.azureedge.net/releases/v1.0.1538/1.0.1538.2621/office365/icon.png",
+                    "brandColor": "#0078D4",
+                    "id": "[concat('/subscriptions/',parameters('SubscriptionId'),'/providers/Microsoft.Web/locations/', parameters('ResourceLocation'),'/managedApis/office365')]",
+                    "type": "Microsoft.Web/locations/managedApis"
+                }
+            }
+        },  
+        {
+        "copy": {
+            "name": "accessPolicies",
+            "count": "[length(parameters('servicePrincipalObjects'))]"
+        },
+            "type": "Microsoft.Web/connections/accessPolicies",
+            "apiVersion": "2016-06-01",
+            "name": "[concat(parameters('ConnectionName'),'/',parameters('servicePrincipalObjects')[copyIndex()].IdentityName,'-',parameters('servicePrincipalObjects')[copyIndex()].ObjectId)]",
+            "location": "[parameters('ResourceLocation')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.Web/connections', parameters('ConnectionName'))]"
+            ],
+            "properties": {
+                "principal": {
+                    "type": "ActiveDirectory",
+                    "identity": {
+                        "objectId": "[parameters('servicePrincipalObjects')[copyIndex()].ObjectId]",
+                        "tenantId": "[parameters('TenantId')]"
+                    }
+                }
+            }
+        }
+    ]
+}

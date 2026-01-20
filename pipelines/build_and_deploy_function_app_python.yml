@@ -1,0 +1,86 @@
+parameters:
+##  --------------------------------------- Repository configs ------------------------------------
+  - name: repository_reference_solution
+    displayName: resource.repository reference were deployable solution code should be checked out
+    type: string
+    default: solution
+
+  - name: repository_reference_cicd_components
+    displayName: resource.repository reference were cicd_components code should be checked out
+    type: string
+    default: cicd_components
+
+##  --------------------------------------- Function App configs ------------------------------------
+
+  - name: function_app_name
+    displayName: Name of the target Function App
+    type: string
+
+  - name: function_app_folder_name
+    displayName: Function App folder name
+    type: string
+
+  - name: python_version
+    displayName: Python version
+    type: string
+
+
+jobs:
+- job: BuildPythonFunctionApp
+  steps:
+  - checkout: ${{parameters.repository_reference_solution}}
+    path: solution
+    fetchDepth: 1
+
+  - checkout: ${{parameters.repository_reference_cicd_components}}
+    path: cicd_components
+    fetchDepth: 1
+
+  - task: UsePythonVersion@0
+    displayName: Use Python version ${{ parameters.python_version }}
+    inputs:
+      versionSpec: ${{ parameters.python_version }}
+  - bash: |
+            pip install --target .python_packages/lib/site-packages -r requirements.txt
+    workingDirectory: $(Pipeline.Workspace)/solution/functions/${{ parameters.function_app_folder_name }}
+    displayName: Install required libraries to venv
+
+  - task: ArchiveFiles@2
+    displayName: Create deployable zip archive
+    inputs:
+      rootFolderOrFile: $(Pipeline.Workspace)/solution/functions/${{ parameters.function_app_folder_name }}
+      includeRootFolder: false 
+      archiveType: zip
+      archiveFile: $(Build.ArtifactStagingDirectory)/function_app_${{ parameters.function_app_name }}_$(Build.BuildId).zip
+      replaceExistingArchive: true 
+  
+  - task: PublishPipelineArtifact@1
+    displayName: Publish Artifact
+    inputs:        
+      targetPath: $(Build.ArtifactStagingDirectory)
+      artifact: function_app_${{ parameters.function_app_name }}
+
+- deployment: DeployFunctionAppPython
+  dependsOn: BuildPythonFunctionApp
+  environment: $(devops_environment)
+  strategy:
+    runOnce:
+      deploy:
+        steps:
+
+        - task: DownloadPipelineArtifact@2
+          displayName: Download Function Artifacts
+          inputs:
+            source: current
+            artifact: function_app_${{ parameters.function_app_name }}
+            path: $(System.ArtifactsDirectory)
+
+        - task: AzureFunctionApp@1
+          displayName: AzureFunctionAppDeploy
+          inputs:
+            appType: functionAppLinux               
+            azureSubscription: $(service_connection)
+            appName: ${{ parameters.function_app_name }}
+            deploymentMethod: runFromPackage 
+            package: $(Build.ArtifactStagingDirectory)/function_app_${{ parameters.function_app_name }}_*.zip
+            

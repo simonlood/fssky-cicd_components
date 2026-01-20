@@ -1,0 +1,38 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "username": {
+        "type": "String"
+      },
+      "password": {
+        "type": "SecureString"
+      },
+      "connectionName": {
+        "type": "String"
+      },
+      "location": {
+        "type": "String"
+      }
+    },
+    "variables": {},
+    "resources": [
+      {
+        "type": "Microsoft.Web/connections",
+        "name": "[parameters('connectionName')]",
+        "kind": "V2",
+        "apiVersion": "2016-06-01",
+        "location": "[parameters('location')]",
+        "properties": {
+          "api": {
+            "id": "[concat(subscription().id, '/providers/Microsoft.Web/locations/', parameters('location'), '/managedApis/azureloganalyticsdatacollector')]"
+          },
+          "displayName": "[parameters('connectionName')]",
+          "parameterValues": {
+            "username": "[parameters('username')]",
+            "password": "[parameters('password')]"
+          }
+        }
+      }
+    ]
+  }

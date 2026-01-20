@@ -1,0 +1,48 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "connectionName": {
+            "defaultValue": "sftpwithssh",
+            "type": "String"
+        },
+        "location": {
+            "type": "String",
+            "defaultValue": "[resourceGroup().location]"
+        },
+        "hostName": {
+            "type": "String"
+        },
+        "userName": {
+            "type": "String"
+        },
+        "password": {
+            "type": "SecureString"
+        },
+        "portNumber": {
+            "type": "Int"
+        }
+    },
+    "variables": {},
+    "resources": [
+        {
+            "type": "Microsoft.Web/connections",
+            "apiVersion": "2016-06-01",
+            "name": "[parameters('connectionName')]",
+            "location": "[parameters('location')]",
+            "kind": "V2",
+            "properties": {
+                "displayName": "[parameters('connectionName')]",
+                "parameterValues": {
+                    "hostName": "[parameters('hostName')]",
+                    "userName": "[parameters('userName')]",
+                    "password": "[parameters('password')]",
+                    "portNumber": "[parameters('portNumber')]"
+                },
+                "api": {
+                    "id": "[concat(subscription().id, '/providers/Microsoft.Web/locations/', parameters('Location'), '/managedApis/sftpwithssh')]"
+                }
+            }
+        }
+    ]
+}

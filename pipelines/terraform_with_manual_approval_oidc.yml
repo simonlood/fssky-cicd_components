@@ -1,0 +1,201 @@
+parameters:
+##  --------------------------------------- Repository configs ------------------------------------
+  - name: repository_reference_solution
+    displayName: resource.repository reference were deployable solution code should be checked out. f.ex "dataplatform" or "integration_platform". defaults to "solution"
+    type: string
+    default: solution
+
+  - name: repository_reference_cicd_components
+    displayName: resource.repository reference were cicd_components code should be checked out
+    type: string
+    default: cicd_components
+
+  - name: workingDirectory
+    displayName: Working directory path for Terraform root directory. Used if repository contains multiple terraform roots
+    type: string
+    default: terraform
+
+
+##  --------------------------------------- Environment configs -----------------------------------
+
+  - name: terraform_version
+    displayName: Version of terraform.exe
+    type: string
+
+  - name: debug
+    displayName: Enables debug outputs
+    type: boolean
+    default: false
+
+## https://developer.hashicorp.com/terraform/internals/debugging
+  - name: tf_log_level
+    displayName: Log setting for terraform. Defaults to off. TRACE, DEBUG, INFO, WARN or ERROR. Additionally JSON -> trace-level
+    type: string
+    default: off
+
+##  --------------------------------------- Workflow configs --------------------------------------
+  - name: run_terraform_apply
+    displayName: Run Terraform Apply
+    type: boolean
+    default: false
+
+  - name: require_manual_validation
+    displayName: Skip manual validation step
+    type: string
+    default: "true"
+
+  - name: notify
+    displayName: notify user with email for waiting validation
+    type: string
+    default: ""
+
+### ------------------------------------- Pipeline logic ------------------------------------------  
+
+jobs:
+  - job: run_terraform_plan
+    displayName: Generate TF plan and publish results
+    steps:
+## Checkout code from defined branches. It's possible to override the defaults using parameters.
+    - checkout: ${{parameters.repository_reference_solution}}
+      path: solution
+      fetchDepth: 1
+
+    - checkout: ${{parameters.repository_reference_cicd_components}}
+      path: cicd_components
+      fetchDepth: 1
+  
+
+##  ------------------- Install Terraform client ----------------------------------
+    - task: ms-devlabs.custom-terraform-tasks.custom-terraform-installer-task.TerraformInstaller@1
+      inputs:
+        terraformVersion: ${{parameters.terraform_version}}
+
+##  ------------------- Run Terraform PLAN ----------------------------------
+    - task: AzureCLI@2
+      displayName: Run terraform plan
+      inputs:
+        azureSubscription: $(service_connection)
+        addSpnToEnvironment: true
+        scriptType: bash
+        scriptLocation: inlineScript
+        workingDirectory: $(Pipeline.Workspace)/solution/${{parameters.workingDirectory}}
+        inlineScript: |
+          export ARM_CLIENT_ID=$servicePrincipalId
+          export ARM_TENANT_ID=$tenantId 
+          export ARM_SUBSCRIPTION_ID=$(subscription_id)
+          export ARM_OIDC_AZURE_SERVICE_CONNECTION_ID=$(service_connection_id)
+          export ARM_USE_OIDC=true
+          export ARM_OIDC_TOKEN=$idToken
+
+          export TF_VAR_ENVIRONMENT_TYPE=$(environment_type)
+          export TF_VAR_ENVIRONMENT_IDENTIFIER=$(environment_identifier)
+
+          export TF_LOG= ${{parameters.tf_log_level}}
+          terraform init -reconfigure -upgrade -input=false \
+            -backend-config="subscription_id=$(backend_subscription_id)" \
+            -backend-config="resource_group_name=$(backend_resource_group_name)" \
+            -backend-config="storage_account_name=$(backend_storage_account_name)" \
+            -backend-config="container_name=$(backend_container_name)" \
+            -backend-config="key=$(backend_state_file_name)" 
+          terraform plan -input=false -out=plan_$(environment_type).tfplan
+          terraform show -no-color plan_$(environment_type).tfplan > plan_$(environment_type).tfplan.txt
+
+    - task: PublishPipelineArtifact@1
+      displayName: 'Publish tfplan'
+      inputs:        
+          targetPath: '$(Pipeline.Workspace)/solution/${{parameters.workingDirectory}}/plan_$(environment_type).tfplan'
+          artifact: 'terraform_plan_$(environment_type)'
+
+    - task: PublishPipelineArtifact@1
+      displayName: 'Publish human readable tfplan'
+      inputs:        
+          targetPath: '$(Pipeline.Workspace)/solution/${{parameters.workingDirectory}}/plan_$(environment_type).tfplan.txt'
+          artifact: 'terraform_plan_$(environment_type)_txt'
+
+# --------------------------------------------- Ask for validation before proceeding ------------------------------------------
+  - job: wait_for_validation
+    displayName: Wait for external validation
+    dependsOn: run_terraform_plan
+    condition: |
+      and(
+        succeeded(),
+        eq('${{parameters.run_terraform_apply}}', 'true'),
+        eq('${{parameters.require_manual_validation}}', 'true')
+        ) 
+    pool: server
+    timeoutInMinutes: 4320 # job times out in 3 days
+    steps:
+    - task: ManualValidation@0
+      timeoutInMinutes: 1440 # task times out in 1 day
+      inputs:
+        notifyUsers: ${{parameters.notify}}
+        instructions: 'Please validate the terraform plan and resume'
+        onTimeout: 'reject'
+
+# --------------------------------------------- If plan approved, continue with artifact checkout and apply ------------------------------------------
+  - deployment:  run_terraform_apply
+    timeoutInMinutes: 300
+    displayName: Apply approved tfplan to target environment
+    dependsOn: wait_for_validation
+    condition: |
+      and(
+        eq('${{parameters.run_terraform_apply}}', 'true'),
+        in(dependencies.wait_for_validation.result, 'Succeeded', 'Skipped'),
+        eq(dependencies.run_terraform_plan.result, 'Succeeded')
+      )
+    environment: $(devops_environment)
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+## Checkout code from defined branches. It's possible to override the defaults using parameters.
+          - checkout: ${{parameters.repository_reference_solution}}
+            path: solution
+            fetchDepth: 1
+
+          - checkout: ${{parameters.repository_reference_cicd_components}}
+            path: cicd_components
+            fetchDepth: 1
+
+          - task: ms-devlabs.custom-terraform-tasks.custom-terraform-installer-task.TerraformInstaller@1
+            inputs:
+              terraformVersion: ${{parameters.terraform_version}}
+## Fetch terraform plan created and approved in previous steps.
+          - task: DownloadPipelineArtifact@2
+            displayName: 'Download Terraform plan-artifact'
+            inputs:
+              source: 'current' 
+              artifact: 'terraform_plan_$(environment_type)' 
+              path: $(Pipeline.Workspace)/solution/${{parameters.workingDirectory}}
+
+          - ${{ if eq(parameters.debug, true) }}:
+            - pwsh: tree $(Pipeline.Workspace)
+              displayName: "DEBUG:Print tree"
+
+          - task: AzureCLI@2
+            displayName: Run Terraform against approved plan
+            inputs:
+              azureSubscription: $(service_connection)
+              addSpnToEnvironment: true
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: $(Pipeline.Workspace)/solution/${{parameters.workingDirectory}}
+              inlineScript: |
+                export ARM_CLIENT_ID=$servicePrincipalId
+                export ARM_TENANT_ID=$tenantId 
+                export ARM_SUBSCRIPTION_ID=$(subscription_id)
+                export ARM_OIDC_AZURE_SERVICE_CONNECTION_ID=$(service_connection_id)
+                export ARM_USE_OIDC=true
+                export ARM_OIDC_TOKEN=$idToken   
+
+                export TF_VAR_ENVIRONMENT_TYPE=$(environment_type)
+                export TF_VAR_ENVIRONMENT_IDENTIFIER=$(environment_identifier)
+                
+                export TF_LOG= ${{parameters.tf_log_level}}
+                terraform init -reconfigure -upgrade -input=false \
+                  -backend-config="subscription_id=$(backend_subscription_id)" \
+                  -backend-config="resource_group_name=$(backend_resource_group_name)" \
+                  -backend-config="storage_account_name=$(backend_storage_account_name)" \
+                  -backend-config="container_name=$(backend_container_name)" \
+                  -backend-config="key=$(backend_state_file_name)"
+                terraform apply -auto-approve -input=false plan_$(environment_type).tfplan

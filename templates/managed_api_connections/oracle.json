@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "connectionName": {
+      "type": "string"
+    },
+    "location": {
+      "type": "string"
+    },
+    "server": {
+        "type": "string"
+    },
+    "authType": {
+        "type": "string"
+    },
+    "username": {
+        "type": "securestring"
+    },
+    "password": {
+        "type": "securestring"
+    },
+    "encryptConnection": {
+        "type": "bool"
+    },
+    "gatewayId": {
+        "type": "string"
+    }
+  },
+  "variables": {},
+  "resources": [
+    {
+        "type": "Microsoft.Web/connections",
+        "apiVersion": "2016-06-01",
+        "name": "[parameters('connectionName')]",
+        "location": "[parameters('location')]",
+        "properties": {
+            "api": {
+                "id": "[concat(subscription().id, '/providers/Microsoft.Web/locations/', parameters('location'), '/managedApis/', 'oracle')]"
+            },
+            "displayName": "[parameters('connectionName')]",
+            "parameterValues": {
+                "server": "[parameters('server')]",
+                "authType": "[parameters('authType')]",
+                "username": "[parameters('username')]",
+                "password": "[parameters('password')]",
+                "encryptConnection": "[parameters('encryptConnection')]",
+                "privacySetting": "Private",
+                "gateway": {
+                    "id": "[parameters('gatewayId')]"
+                }
+            }
+    
+        }
+    }
+  ]
+}

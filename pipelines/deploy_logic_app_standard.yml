@@ -1,0 +1,47 @@
+parameters:
+
+##  --------------------------------------- Repository configs ------------------------------------
+  - name: repository_reference_solution
+    displayName: resource.repository reference were deployable solution code should be checked out
+    type: string
+    default: solution
+
+  - name: repository_reference_cicd_components
+    displayName: resource.repository reference were cicd_components code should be checked out
+    type: string
+    default: cicd_components
+
+##  --------------------------------------- Logic App Standard configs ------------------------------------
+
+  - name: logic_app_resource_group
+    displayName: Resource group where target Logic App is
+    type: string
+
+  - name: logic_app_name
+    displayName: Name of the target Logic App
+    type: string
+
+  - name: logic_app_folder_name
+    displayName: Logic App folder name
+    type: string
+
+jobs:
+- job: DeployLogicAppStandard
+  steps:
+  - checkout: ${{parameters.repository_reference_solution}}
+    path: solution
+    fetchDepth: 1
+
+  - checkout: ${{parameters.repository_reference_cicd_components}}
+    path: cicd_components
+    fetchDepth: 1
+  #- powershell: Get-ChildItem -Path $(Pipeline.Workspace) -recurse
+  - task: AzureCli@2
+    displayName: Deploy logic app standard
+    inputs:
+      azureSubscription: $(service_connection)
+      scriptType: pscore
+      workingDirectory: $(Pipeline.Workspace)/solution/logic_apps/
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/cicd_components/scripts/deploy_logic_app_standard.ps1
+      arguments: -env $(environment_type) -resource_group ${{ parameters.logic_app_resource_group }} -logic_app_name ${{ parameters.logic_app_name }} -logic_app_folder_name ${{ parameters.logic_app_folder_name }}

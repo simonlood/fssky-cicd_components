@@ -1,0 +1,40 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "accountName": {
+            "type": "String"
+        },
+        "accessKey": {
+            "type": "SecureString"
+        },
+        "location": {
+            "type": "String",
+            "defaultValue": "[resourceGroup().location]"
+        },
+        "connectionName": {
+            "type": "String"
+        }
+    },
+    "variables": {},
+    "resources": [
+        {
+            "type": "Microsoft.Web/connections",
+            "name": "[parameters('connectionName')]",
+            "apiVersion": "2016-06-01",
+            "location": "[parameters('location')]",
+            "kind": "V2",
+            "properties": {
+                "displayName": "[parameters('connectionName')]",
+                "parameterValues": {
+                    "accountName": "[parameters('accountName')]",
+                    "accessKey": "[parameters('accessKey')]"
+                },
+                "customParameterValues": {},
+                "api": {
+                    "id": "[concat(subscription().id, '/providers/Microsoft.Web/locations/', parameters('Location'), '/managedApis/azureblob')]"
+                }
+            }
+        }
+    ]
+}

@@ -1,0 +1,90 @@
+parameters:
+##  --------------------------------------- Repository configs ------------------------------------
+  - name: repository_reference_solution
+    displayName: resource.repository reference were deployable solution code should be checked out
+    type: string
+    default: solution
+
+  - name: repository_reference_cicd_components
+    displayName: resource.repository reference were cicd_components code should be checked out
+    type: string
+    default: cicd_components
+
+##  --------------------------------------- Web Api App configs ------------------------------------
+
+  - name: web_api_app_name
+    displayName: Name of the target Web App
+    type: string
+
+  - name: web_api_app_folder_name
+    displayName: Web Api App folder name
+    type: string
+
+  - name: dotnet_version
+    displayName: .NET version
+    type: string
+
+  - name: storage_account_name
+    displayName: rg storage account name for ase zip publish
+    type: string
+
+  - name: project_name
+    displayName: name of the project file
+    type: string
+
+
+jobs:
+- job: Build
+  displayName: Build
+  steps:
+  - checkout: ${{parameters.repository_reference_solution}}
+    path: solution
+    fetchDepth: 1
+
+  - checkout: ${{parameters.repository_reference_cicd_components}}
+    path: cicd_components
+    fetchDepth: 1
+
+  - task: UseDotNet@2      
+    displayName: 'Use .NET Core SDK'
+    inputs:
+      packageType: 'sdk'
+      version: ${{ parameters.dotnet_version }} 
+  - task: DotNetCoreCLI@2
+    displayName: Restore
+    inputs:
+      command: restore
+      projects: $(Pipeline.Workspace)/solution/webapis/${{parameters.web_api_app_folder_name}}/**/*.csproj
+  - task: DotNetCoreCLI@2
+    displayName: 'Publish'
+    inputs:
+      command: 'publish'
+      publishWebProjects: false
+      projects: $(Pipeline.Workspace)/solution/webapis/${{parameters.web_api_app_folder_name}}/**/*.csproj
+      arguments: '--configuration Release --output $(Build.ArtifactStagingDirectory)/$(Build.BuildId)'
+      zipAfterPublish: true
+  - publish: '$(Build.ArtifactStagingDirectory)/$(Build.BuildId)/${{ parameters.project_name }}.zip'
+    artifact: drop
+
+- deployment: DeployWebApiApp
+  dependsOn: Build
+  environment: $(devops_environment)
+  strategy:
+    runOnce:
+      deploy:
+        steps:
+        # 1. Upload the zip to Storage
+        - task: AzureCLI@2
+          displayName: 'Upload Web API package to Storage'
+          inputs:
+            azureSubscription: $(service_connection)
+            scriptType: bash
+            scriptLocation: inlineScript
+            inlineScript: |
+              az storage blob upload \
+                --account-name ${{ parameters.storage_account_name }} \
+                --container-name webapipackages \
+                --file "$(Pipeline.Workspace)/drop/${{ parameters.project_name }}.zip" \
+                --name latest/${{ parameters.project_name }}.zip \
+                --overwrite true \
+                --auth-mode login

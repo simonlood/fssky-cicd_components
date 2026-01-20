@@ -1,0 +1,83 @@
+parameters:
+##  --------------------------------------- Repository configs ------------------------------------
+  - name: repository_reference_solution
+    displayName: resource.repository reference were deployable solution code should be checked out
+    type: string
+    default: solution
+
+  - name: repository_reference_cicd_components
+    displayName: resource.repository reference were cicd_components code should be checked out
+    type: string
+    default: cicd_components
+
+##  --------------------------------------- Databricks target config ------------------------------------
+  - name: databricks_workspace_resource_group
+    displayName: Resource group name where target databricks workspace is located
+    type: string
+
+  - name: databricks_workspace_name
+    displayName: target workspace name
+    type: string
+
+jobs:
+  - deployment: deploy_databricks_notebooks
+    displayName: Deploy Databricks notebooks
+    environment: $(devops_environment)
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+## Checkout code from defined branches. It's possible to override the defaults using parameters.
+          - checkout: ${{parameters.repository_reference_solution}}
+            path: solution
+            fetchDepth: 1
+
+          - checkout: ${{parameters.repository_reference_cicd_components}}
+            path: cicd_components
+            fetchDepth: 1
+
+          - task: AzureCLI@2
+            displayName: Fetch AAD & Databricks Tokens
+            inputs:
+              azureSubscription: $(service_connection)
+              scriptType: pscore 
+              scriptLocation: scriptPath
+              ScriptPath: '$(Pipeline.Workspace)/cicd_components/scripts/databricks_token_handler.ps1'
+              arguments: |
+                -resource_group_name "${{ parameters.databricks_workspace_resource_group }}" `
+                -databricks_workspace_name "${{ parameters.databricks_workspace_name }}"  `
+                -databricks_location "westeurope" `
+                -subscription_id "$(subscription_id)"
+              workingDirectory: $(Build.Repository.LocalPath)
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.8"
+              architecture: "x64"
+
+          - script: pip install databricks-cli
+            displayName: 'Install databricks-cli'
+            
+          - script: tree $(Pipeline.Workspace)/solution/databricks/notebooks
+            displayName: 'list workspace folders in databricks/notebooks'
+
+          - script: | #Clean workspace before import. This is done in order to remove renamed or deleted objects in workspace.
+              folders=$(databricks workspace ls "/") 
+              for f in $folders
+              do 
+                  if [ "$f" != "Users" ] &&  [ "$f" != "Repos" ] &&  [ "$f" != "Shared" ]
+                  then
+                  databricks workspace delete --recursive "/$f"
+                  fi
+              done
+          
+            displayName: Clean databricks workspace
+            env:
+              DATABRICKS_HOST: 'https://westeurope.azuredatabricks.net' # databricks-cli resolves target workspace from access token that has been created for the target workspace.
+              DATABRICKS_TOKEN: $(dbw-access-token) ## This variable is set by databricks token handler pwsh -script
+          
+          - script: databricks workspace import_dir --overwrite "$(Pipeline.Workspace)/solution/databricks/notebooks/" "/"
+            displayName: Publish notebooks to workspace
+            env:
+              DATABRICKS_HOST: 'https://westeurope.azuredatabricks.net'
+              DATABRICKS_TOKEN: $(dbw-access-token) ## This variable is set by databricks token handler pwsh -script

@@ -1,0 +1,56 @@
+parameters:
+
+##  --------------------------------------- Repository configs ------------------------------------
+  - name: repository_reference_solution
+    displayName: resource.repository reference were deployable solution code should be checked out
+    type: string
+    default: solution
+
+  - name: repository_reference_cicd_components
+    displayName: resource.repository reference were cicd_components code should be checked out
+    type: string
+    default: cicd_components
+
+##  --------------------------------------- Data Factory configs ------------------------------------
+
+  - name: data_factory_resource_group
+    displayName: Resource group where target data factory is
+    type: string
+
+  - name: data_factory_name
+    displayName: Name of the target Data Factory
+    type: string
+
+
+jobs:
+  - deployment: 'deploy_data_factory'
+    displayName: 'Deploy data factory to target'
+    environment: $(devops_environment)
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+## Checkout code from defined branches. It's possible to override the defaults using parameters.
+          - checkout: ${{parameters.repository_reference_solution}}
+            path: solution
+            fetchDepth: 1
+
+          - checkout: ${{parameters.repository_reference_cicd_components}}
+            path: cicd_components
+            fetchDepth: 1
+
+## Install and run ADF deployment process.
+          - task: AzurePowerShell@5
+            displayName: Run deploy script to target
+            inputs:
+              azureSubscription: $(service_connection)
+              ScriptType: FilePath
+              workingDirectory: $(Pipeline.Workspace)/solution/
+              azurePowerShellVersion: LatestVersion
+              pwsh: true
+              ScriptPath: $(Pipeline.Workspace)/cicd_components/scripts/deploy_datafactory_to_env.ps1
+              ScriptArguments: |
+               -environment_type "$(environment_type)" `
+               -data_factory_name "${{ parameters.data_factory_name}}" `
+               -resource_group "${{ parameters.data_factory_resource_group}}"`
+               -data_factory_root_path "$(Pipeline.Workspace)/solution/"

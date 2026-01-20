@@ -1,0 +1,91 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "connectionGateways_externalid": {
+            "defaultValue": "/subscriptions/6a873589-91c7-483e-93dd-bb85bc85e608/resourceGroups/fs-int-shared-azgw-rg-prod/providers/Microsoft.Web/connectionGateways/fs-int-shared-azgw-test",
+            "type": "string"
+        },
+        "connectionGateways_name": {
+            "defaultValue": "fs-int-shared-azgw-test",
+            "type": "string"
+        },
+        "connectionName": {
+            "defaultValue": "fileshare_datagw",
+            "type": "string"
+        },
+        "resourceLocation": {
+          "type": "string",
+          "defaultValue": "swedencentral"
+        },
+        "subscriptionId": {
+            "type": "string"
+        },
+        "rootfolder": {
+            "type": "string"
+        },
+        "username": {
+            "type": "securestring"
+        },
+        "password": {
+            "type": "securestring"
+        },
+        "servicePrincipalObjects": {
+            "type": "array",
+            "metadata": {
+                "description": "Service Principals Objects with permissions."
+            }
+        },
+        "tenantId": {
+            "type": "string"
+        }
+    },
+    "variables": {},
+    "resources": [
+        {
+            "type": "Microsoft.Web/connections",
+            "apiVersion": "2016-06-01",
+            "name": "[parameters('connectionName')]",
+            "location": "[parameters('ResourceLocation')]",
+            "kind": "V2",
+            "properties": {
+                "parameterValues": {
+                    "username": "[parameters('username')]",
+                    "password": "[parameters('password')]",
+                    "rootfolder": "[parameters('rootfolder')]",
+                    "authType": "windows",
+                    "gateway": {
+                        "name": "[parameters('connectionGateways_name')]",
+                        "id": "[parameters('connectionGateways_externalid')]",
+                        "type": "Microsoft.Web/connectionGateways"
+                    }
+                },
+                "api": {
+                    "id": "[concat('/subscriptions/',parameters('SubscriptionId'),'/providers/Microsoft.Web/locations/',parameters('ResourceLocation'),'/managedApis/filesystem')]"
+                }
+            }
+        },  
+        {
+        "copy": {
+            "name": "accessPolicies",
+            "count": "[length(parameters('servicePrincipalObjects'))]"
+        },
+            "type": "Microsoft.Web/connections/accessPolicies",
+            "apiVersion": "2016-06-01",
+            "name": "[concat(parameters('ConnectionName'),'/',parameters('servicePrincipalObjects')[copyIndex()].IdentityName,'-',parameters('servicePrincipalObjects')[copyIndex()].ObjectId)]",
+            "location": "[parameters('ResourceLocation')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.Web/connections', parameters('ConnectionName'))]"
+            ],
+            "properties": {
+                "principal": {
+                    "type": "ActiveDirectory",
+                    "identity": {
+                        "objectId": "[parameters('servicePrincipalObjects')[copyIndex()].ObjectId]",
+                        "tenantId": "[parameters('TenantId')]"
+                    }
+                }
+            }
+        }
+    ]
+}

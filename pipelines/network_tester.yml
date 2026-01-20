@@ -1,0 +1,20 @@
+trigger:
+- none
+
+pool: dap-vmss-ado-agent
+
+parameters:
+  - name: target_url
+    displayName: Target URL
+    type: string
+
+steps:
+- bash: 'dig ${{ parameters.target_url }}'
+  displayName: 'check ${{ parameters.target_url }} DNS with dig'
+  failOnStderr: false
+- bash: 'nslookup ${{ parameters.target_url }}'
+  displayName: 'check ${{ parameters.target_url }} DNS with nslookup'
+  failOnStderr: false
+- bash: 'nc -vz ${{ parameters.target_url }} 443 || true'
+  displayName: 'check ${{ parameters.target_url }} connectivity with nc'
+  failOnStderr: false

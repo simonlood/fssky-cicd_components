@@ -1,0 +1,92 @@
+# .NET Core Function App to Windows on Azure
+# Build a .NET Core function app and deploy it to Azure as a Windows function App.
+# Add steps that analyze code, save build artifacts, deploy, and more:
+# https://docs.microsoft.com/en-us/azure/devops/pipelines/languages/dotnet-core
+
+parameters:
+##  --------------------------------------- Repository configs ------------------------------------
+  - name: repository_reference_solution
+    displayName: resource.repository reference were deployable solution code should be checked out
+    type: string
+    default: solution
+
+  - name: repository_reference_cicd_components
+    displayName: resource.repository reference were cicd_components code should be checked out
+    type: string
+    default: cicd_components
+
+##  --------------------------------------- Function App configs ------------------------------------
+
+  - name: function_app_name
+    displayName: Name of the target Function App
+    type: string
+
+  - name: function_app_folder_name
+    displayName: Function App folder name
+    type: string
+
+  - name: dotnet_version
+    displayName: .NET version
+    type: string
+
+  - name: execution_model
+    type: string
+    default: inProcess
+    values:
+      - inProcess
+      - isolated
+
+jobs:
+- job: Build
+  displayName: Build
+  steps:
+  - checkout: ${{parameters.repository_reference_solution}}
+    path: solution
+    fetchDepth: 1
+
+  - checkout: ${{parameters.repository_reference_cicd_components}}
+    path: cicd_components
+    fetchDepth: 1
+
+  - task: UseDotNet@2      
+    displayName: 'Use .NET Core SDK'
+    inputs:
+      packageType: 'sdk'
+      version: ${{ parameters.dotnet_version }} 
+  - task: DotNetCoreCLI@2
+    displayName: Restore
+    inputs:
+      command: restore
+      projects: $(Pipeline.Workspace)/solution/functions/${{parameters.function_app_folder_name}}/**/*.csproj
+  - task: DotNetCoreCLI@2
+    condition: eq('${{parameters.execution_model}}', 'inProcess')
+    displayName: Build
+    inputs:
+      command: build
+      projects: $(Pipeline.Workspace)/solution/functions/${{parameters.function_app_folder_name}}/**/*.csproj
+      arguments: --output $(Pipeline.Workspace)/solution/functions/${{parameters.function_app_folder_name}} --configuration Release
+  - task: DotNetCoreCLI@2
+    displayName: 'Publish'
+    inputs:
+      command: 'publish'
+      publishWebProjects: false
+      projects: $(Pipeline.Workspace)/solution/functions/${{parameters.function_app_folder_name}}/**/*.csproj
+      arguments: '--configuration Release --output $(Build.ArtifactStagingDirectory)/$(Build.BuildId)'
+      zipAfterPublish: true
+  - publish: '$(Build.ArtifactStagingDirectory)/$(Build.BuildId)/${{ parameters.function_app_folder_name }}.zip'
+    artifact: drop
+
+- deployment: DeployFunctionAppDotNet
+  dependsOn: Build
+  environment: $(devops_environment)
+  strategy:
+    runOnce:
+      deploy:
+        steps:
+        - task: AzureFunctionApp@1
+          displayName: AzureFunctionAppDeploy
+          inputs:
+            azureSubscription: $(service_connection)
+            appType: functionApp
+            appName: ${{ parameters.function_app_name }}
+            package: '$(Pipeline.Workspace)/drop/${{ parameters.function_app_folder_name }}.zip'
